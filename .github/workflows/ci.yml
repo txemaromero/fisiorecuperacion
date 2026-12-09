@@ -1,0 +1,204 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint · typecheck · test · build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # PostgreSQL de servei: a la CI no es fa servir el PostgreSQL embegut de local (ADR-013, ADR-015).
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: erehab
+          POSTGRES_PASSWORD: erehab_ci_password
+          POSTGRES_DB: erehab_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U erehab -d erehab_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://erehab:erehab_ci_password@localhost:5432/erehab_test
+      # Test de l'adaptador S3 contra MinIO (ADR-027).
+      TEST_S3_ENDPOINT: http://localhost:9000
+      TEST_S3_ACCESS_KEY: erehab
+      TEST_S3_SECRET_KEY: erehab_ci_secret
+      # MinIO amb una clau KMS: el test de l'adaptador també prova el xifratge SSE-S3 (ADR-068).
+      TEST_S3_SSE: AES256
+    steps:
+      - uses: actions/checkout@v7
+      # Els contenidors de servei no admeten `command`: MinIO s'arrenca a mà (ADR-007).
+      - name: MinIO
+        run: |
+          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=erehab -e MINIO_ROOT_PASSWORD=erehab_ci_secret -e MINIO_KMS_SECRET_KEY=erehab-ci-key:ZXJlaGFiLW1pbmlvLWRldi1rbXMta2V5LTMyYnl0ZXM= pgsty/minio:RELEASE.2026-08-04T00-00-00Z server /data
+          curl -fsS --retry 15 --retry-delay 2 --retry-all-errors http://localhost:9000/minio/health/live
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      # Amb cobertura: cada servei de domini de l'API ≥ 80 % (llindar a vitest.config.mts, ADR-074).
+      - run: pnpm test:cov
+      - run: pnpm build
+      # Instal·lació nova de punta a punta amb la CLI i l'API compilades: BD buida → admin:create →
+      # professionals amb TOTP → content:export/import → pacient amb la sessió d'avui (ADR-082).
+      # Crea i esborra les seves BD en aquest servidor; la BD de la URL no es toca.
+      - run: pnpm --filter @e-rehab/api fresh-install
+        env:
+          DATABASE_URL: postgresql://erehab:erehab_ci_password@localhost:5432/erehab_test
+      # El dosier de validació clínica ha de coincidir amb el seed (ADR-077).
+      - run: pnpm --filter @e-rehab/api clinical-dossier --check
+
+  # Dependències i secrets: el mateix workflow que s'executa sol cada dilluns (ADR-081).
+  security:
+    name: Seguretat
+    uses: ./.github/workflows/security.yml
+
+  e2e:
+    name: E2E (Playwright)
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # PostgreSQL de servei: a la CI no es fa servir el PostgreSQL embegut de local (ADR-013, ADR-015).
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: erehab
+          POSTGRES_PASSWORD: erehab_ci_password
+          POSTGRES_DB: erehab_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U erehab -d erehab_e2e"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://erehab:erehab_ci_password@localhost:5432/erehab_e2e
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @e-rehab/e2e exec playwright install --with-deps chromium
+      - run: pnpm e2e
+      # Arrencada de l'app < 3 s en un mòbil mitjà emulat (ADR-074).
+      - run: pnpm perf
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          retention-days: 7
+
+  compose-smoke:
+    name: Docker Compose smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Infraestructura (postgres, minio, mailpit)
+        run: docker compose up -d --wait --wait-timeout 120
+
+      - name: Comprova la infraestructura
+        run: |
+          docker compose exec -T postgres pg_isready -U erehab -d erehab
+          curl -fsS --retry 10 --retry-delay 2 --retry-all-errors http://localhost:9000/minio/health/live
+          curl -fsS --retry 10 --retry-delay 2 --retry-all-errors http://localhost:8025/livez
+
+      - name: API i backoffice en contenidors
+        run: docker compose --profile app up -d --build --wait --wait-timeout 300
+
+      - name: Comprova l'API i el backoffice
+        run: |
+          curl -fsS http://localhost:3000/health
+          curl -fsS http://localhost:3000/health/ready | jq -e '.status == "ok" and .info.database.status == "up" and .info.storage.status == "up"'
+          curl -fsS http://localhost:8080/ | grep -F '<er-root' > /dev/null
+          curl -fsS http://localhost:8080/api/health | grep -F '"status":"ok"' > /dev/null
+
+      - name: Comprova l'enduriment dels contenidors
+        run: |
+          # nginx sense privilegis (ADR-069) i l'API amb l'usuari node.
+          test "$(docker compose exec -T backoffice id -u)" != "0"
+          test "$(docker compose exec -T api id -u)" != "0"
+          # Capçaleres de seguretat a l'index.html i als recursos amb hash.
+          index=$(curl -fsSI http://localhost:8080/)
+          asset=$(curl -fsSI "http://localhost:8080/$(curl -fsS http://localhost:8080/ | grep -oE 'main-[A-Za-z0-9_-]+\.js' | head -1)")
+          for headers in "$index" "$asset"; do
+            echo "$headers" | grep -qi "^content-security-policy: default-src 'self'"
+            echo "$headers" | grep -qi '^x-content-type-options: nosniff'
+            echo "$headers" | grep -qi '^x-frame-options: DENY'
+          done
+          echo "$index" | grep -qi "content-security-policy:.*http://localhost:9000"
+          # Sense Swagger en producció (ADR-067).
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/docs)" = "404"
+
+      - name: Posada en marxa amb la CLI de la imatge (ADR-078)
+        run: |
+          cli() { docker compose exec -T api node dist/cli/main.js "$@"; }
+          # Instal·lació buida: «check» acaba amb error i diu què falta.
+          code=0; out=$(cli check) || code=$?
+          echo "$out"
+          test "$code" = "1"
+          echo "$out" | grep -F '✖ Comptes ADMIN actius: 0'
+          echo "$out" | grep -F 'Falten textos legals'
+          # Primer ADMIN: el correu per triar la contrasenya arriba a Mailpit.
+          cli admin:create --email admin@example.test --name 'Coordinació Fisiorecuperación'
+          curl -fsS http://localhost:8025/api/v1/messages \
+            | jq -e '[.messages[].To[].Address] | index("admin@example.test") != null'
+          out=$(cli check || true)
+          echo "$out" | grep -F '✔ Comptes ADMIN actius: 1'
+          # Un paquet que no existeix: missatge clar i codi 1, sense traça.
+          code=0; out=$(cli content:import --from /tmp/no-hi-es --author admin@example.test --validator x@example.test 2>&1) || code=$?
+          echo "$out"
+          test "$code" = "1"
+          echo "$out" | grep -F 'No es pot llegir manifest.json'
+
+      - name: Dues instàncies de l'API (ADR-085)
+        run: |
+          scaled() { docker compose -f docker-compose.yml -f docker-compose.scale.yml --profile app "$@"; }
+          # Des d'una BD buida: les dues rèpliques apliquen les migracions alhora (Prisma ho serialitza).
+          docker compose --profile app down -v
+          scaled up -d --scale api=2 --wait --wait-timeout 300
+          test "$(scaled ps -q api | wc -l)" = "2"
+          migrations=$(ls -d apps/api/prisma/migrations/*/ | wc -l)
+          docker compose exec -T postgres psql -U erehab -d erehab -tAc \
+            "SELECT count(*) FILTER (WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL) || '|' || count(*) FROM _prisma_migrations" \
+            | grep -Fx "0|$migrations"
+          # Pel nginx del backoffice: l'API i el xat (Socket.IO amb l'adaptador de PostgreSQL) responen.
+          for i in $(seq 1 10); do
+            curl -fsS http://localhost:8080/api/health/ready | jq -e '.status == "ok"' > /dev/null
+          done
+          curl -fsS 'http://localhost:8080/api/socket.io/?EIO=4&transport=polling' | grep -F '"sid"' > /dev/null
+
+      - name: Logs
+        if: failure()
+        run: docker compose --profile app logs --no-color
+
+      - name: Atura els serveis
+        if: always()
+        run: docker compose --profile app down -v

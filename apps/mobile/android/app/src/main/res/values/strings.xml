@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Fisiorecuperación</string>
+    <string name="title_activity_main">Fisiorecuperación</string>
+    <string name="package_name">cat.erehab.app</string>
+    <string name="custom_url_scheme">cat.erehab.app</string>
+</resources>

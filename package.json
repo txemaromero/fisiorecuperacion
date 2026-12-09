@@ -1,0 +1,50 @@
+{
+  "name": "e-rehab",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fisiorecuperación — tele-fisioteràpia: app de pacient, backoffice i API",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": ">=24.15.0"
+  },
+  "scripts": {
+    "prepare": "husky",
+    "dev": "pnpm --filter @e-rehab/shared build && pnpm db:start && concurrently -k -n shared,api,mobile,backoffice -c gray,blue,green,magenta \"pnpm --filter @e-rehab/shared dev\" \"pnpm --filter @e-rehab/api dev\" \"pnpm --filter @e-rehab/mobile dev\" \"pnpm --filter @e-rehab/backoffice dev\"",
+    "build": "pnpm --filter @e-rehab/shared build && pnpm --filter \"./apps/*\" --parallel build",
+    "build:shared": "pnpm --filter @e-rehab/shared build",
+    "lint": "eslint . --cache",
+    "lint:fix": "eslint . --cache --fix",
+    "typecheck": "pnpm build:shared && pnpm -r --parallel typecheck",
+    "test": "pnpm build:shared && pnpm -r --parallel --filter \"!@e-rehab/e2e\" test",
+    "test:cov": "pnpm build:shared && pnpm -r --parallel --filter \"!@e-rehab/e2e\" test:cov",
+    "e2e": "pnpm build:shared && pnpm --filter @e-rehab/e2e e2e",
+    "perf": "pnpm build:shared && pnpm --filter @e-rehab/e2e perf",
+    "format": "prettier . --write --ignore-path .gitignore --ignore-path .prettierignore --ignore-path .prettierignore.local",
+    "format:check": "prettier . --check --ignore-path .gitignore --ignore-path .prettierignore --ignore-path .prettierignore.local",
+    "db:start": "pnpm --filter @e-rehab/api db:start",
+    "db:stop": "pnpm --filter @e-rehab/api db:stop",
+    "db:migrate": "pnpm --filter @e-rehab/api db:migrate",
+    "db:seed": "pnpm --filter @e-rehab/api db:seed",
+    "db:studio": "pnpm --filter @e-rehab/api db:studio"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "catalog:",
+    "angular-eslint": "^22.7.0",
+    "concurrently": "^10.0.7",
+    "eslint": "catalog:",
+    "globals": "^17.14.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.1",
+    "prettier": "^3.10.1",
+    "typescript": "catalog:",
+    "typescript-eslint": "^8.73.0"
+  },
+  "lint-staged": {
+    "*.{ts,mts,js,mjs,cjs,html}": [
+      "eslint --cache --fix",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml,scss,css}": "prettier --write"
+  }
+}

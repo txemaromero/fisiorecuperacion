@@ -1,0 +1,1116 @@
+// Esquema de dades de Fisiorecuperación. Cada fase hi afegeix els seus models.
+// La URL de connexió és a prisma.config.ts (Prisma 7).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+  runtime      = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Identitat
+// ---------------------------------------------------------------------------
+
+enum Role {
+  PATIENT
+  GUARDIAN
+  PHYSIO
+  CONTENT_EDITOR
+  ADMIN
+}
+
+enum UserStatus {
+  /// Registre manual pendent de verificar l'email.
+  PENDING_VERIFICATION
+  /// Menor de 16 anys pendent que el tutor accepti (RF-LEG-2).
+  PENDING_GUARDIAN
+  ACTIVE
+  /// Bloquejat per un administrador.
+  BLOCKED
+  /// Suprimit i anonimitzat.
+  DELETED
+}
+
+enum Locale {
+  ca
+  es
+  en
+}
+
+model User {
+  id               String     @id @default(uuid(7)) @db.Uuid
+  /// Sempre en minúscules (es normalitza a l'aplicació).
+  email            String     @unique
+  emailVerifiedAt  DateTime?
+  passwordHash     String?
+  googleSub        String?    @unique
+  role             Role       @default(PATIENT)
+  status           UserStatus @default(PENDING_VERIFICATION)
+  fullName         String
+  locale           Locale     @default(ca)
+  /// Secret TOTP xifrat amb AES-256-GCM (ADR-018).
+  totpSecretEnc    String?
+  totpEnabledAt    DateTime?
+  /// Últim pas de temps TOTP acceptat: impedeix reutilitzar el mateix codi.
+  totpLastStep     Int?
+  failedLoginCount Int        @default(0)
+  lockedUntil      DateTime?
+  lastLoginAt      DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  deletedAt        DateTime?
+  /// Email nou pendent de confirmar (RF-12): el vigent continua sent `email` fins aleshores.
+  pendingEmail     String?
+
+  patientProfile      PatientProfile?      @relation("PatientUser")
+  wards               PatientProfile[]     @relation("Guardian")
+  professionalProfile ProfessionalProfile?
+  refreshTokens       RefreshToken[]
+  oneTimeTokens       OneTimeToken[]
+  recoveryCodes       TotpRecoveryCode[]
+  consents            Consent[]            @relation("ConsentSubject")
+  consentsGranted     Consent[]            @relation("ConsentGrantor")
+  assignedPhysios     PhysioAssignment[]   @relation("AssignedPatient")
+  assignedPatients    PhysioAssignment[]   @relation("AssignedPhysio")
+  invitationsAsMinor  GuardianInvitation[] @relation("InvitationMinor")
+  auditEntries        AuditLog[]           @relation("AuditActor")
+
+  treatmentsAuthored  Treatment[]      @relation("TreatmentAuthor")
+  treatmentsValidated Treatment[]      @relation("TreatmentValidator")
+  exercisesAuthored   Exercise[]       @relation("ExerciseAuthor")
+  exercisesValidated  Exercise[]       @relation("ExerciseValidator")
+  mediaUploaded       MediaAsset[]
+  editorialEvents     EditorialEvent[]
+
+  plansAsPatient         TreatmentPlan[]         @relation("PlanPatient")
+  plansAsPhysio          TreatmentPlan[]         @relation("PlanPhysio")
+  sessions               ScheduledSession[]
+  alertsAsPatient        Alert[]                 @relation("AlertPatient")
+  alertsAsPhysio         Alert[]                 @relation("AlertPhysio")
+  questionnaireResponses QuestionnaireResponse[]
+  calendarFeedTokens     CalendarFeedToken[]
+  preferences            NotificationPreference?
+
+  conversation               Conversation?
+  messagesSent               Message[]          @relation("MessageSender")
+  teleconsultationsAsPatient Teleconsultation[] @relation("TelePatient")
+  teleconsultationsAsPhysio  Teleconsultation[] @relation("TelePhysio")
+  teleconsultationsRequested Teleconsultation[] @relation("TeleRequester")
+  quickReplies               QuickReply[]
+  settingsUpdated            AppSetting[]
+
+  devices        DeviceToken[]
+  syncOperations SyncOperation[]
+  rightsRequests DataRightsRequest[]
+
+  rightsResolved      DataRightsRequest[]  @relation("RightsResolver")
+  assessments         ClinicalAssessment[] @relation("AssessmentPatient")
+  assessmentsAuthored ClinicalAssessment[] @relation("AssessmentPhysio")
+  studyEnrollment     StudyEnrollment?     @relation("StudyParticipant")
+  studyEnrollments    StudyEnrollment[]    @relation("StudyEnroller")
+  accessRevocation    AccessRevocation?
+  screenVisits        ScreenVisit[]
+}
+
+model PatientProfile {
+  userId         String   @id @db.Uuid
+  user           User     @relation("PatientUser", fields: [userId], references: [id], onDelete: Cascade)
+  birthDate      DateTime @db.Date
+  heightCm       Int?
+  weightKg       Float?
+  usualSport     String?
+  photoKey       String?
+  /// Tutor obligatori per als menors de 16 anys (RF-LEG-2).
+  guardianUserId String?  @db.Uuid
+  guardian       User?    @relation("Guardian", fields: [guardianUserId], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([guardianUserId])
+}
+
+model ProfessionalProfile {
+  userId           String   @id @db.Uuid
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collegiateNumber String?
+  specialty        String?
+  bio              String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+/// Refresh token opac i rotatori (ADR-016). Només se'n desa el hash.
+model RefreshToken {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @db.Uuid
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Tots els tokens d'una mateixa sessió comparteixen família: reutilitzar-ne un de rotat revoca la família.
+  familyId     String    @db.Uuid
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
+  replacedById String?   @db.Uuid
+  ip           String?
+  userAgent    String?
+
+  @@index([familyId])
+  @@index([userId])
+}
+
+enum OneTimeTokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+  GOOGLE_SIGNUP
+  /// Confirmació d'un email nou (RF-12, ADR-053).
+  EMAIL_CHANGE
+}
+
+/// Tokens d'un sol ús enviats per correu o retornats al client. Només se'n desa el hash.
+model OneTimeToken {
+  id        String              @id @default(uuid(7)) @db.Uuid
+  userId    String?             @db.Uuid
+  user      User?               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   OneTimeTokenPurpose
+  tokenHash String              @unique
+  /// Dades associades (p. ex., la identitat de Google pendent de completar el registre).
+  payload   Json?
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  @@index([userId, purpose])
+}
+
+model TotpRecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+/// Invitació al tutor d'un menor de 16 anys (ADR-020).
+model GuardianInvitation {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  minorUserId   String    @db.Uuid
+  minor         User      @relation("InvitationMinor", fields: [minorUserId], references: [id], onDelete: Cascade)
+  guardianEmail String
+  tokenHash     String    @unique
+  expiresAt     DateTime
+  acceptedAt    DateTime?
+  acceptedById  String?   @db.Uuid
+  createdAt     DateTime  @default(now())
+
+  @@index([minorUserId])
+}
+
+// ---------------------------------------------------------------------------
+// Textos legals i consentiments (RF-02, RF-14)
+// ---------------------------------------------------------------------------
+
+enum LegalDocumentType {
+  INFORMED_CONSENT
+  TERMS
+  PRIVACY
+  HEALTH_DATA
+}
+
+model LegalDocument {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  type        LegalDocumentType
+  version     String
+  locale      Locale
+  title       String
+  /// Markdown amb placeholders ({{ENTITAT}}, {{ADREÇA}}, {{EMAIL_DPD}}).
+  body        String
+  /// La versió vigent és la publicada més recentment.
+  publishedAt DateTime          @default(now())
+  createdById String?           @db.Uuid
+  createdAt   DateTime          @default(now())
+  consents    Consent[]
+
+  @@unique([type, version, locale])
+  @@index([type, locale, publishedAt])
+}
+
+enum ConsentType {
+  INFORMED
+  TERMS
+  PRIVACY
+  HEALTH_DATA
+  ANALYTICS
+  MARKETING
+}
+
+/// Registre de només inserció: l'estat vigent és l'últim registre per usuari i tipus.
+model Consent {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  /// Persona a qui fa referència el consentiment.
+  userId      String         @db.Uuid
+  user        User           @relation("ConsentSubject", fields: [userId], references: [id], onDelete: Restrict)
+  /// Qui l'ha donat: la mateixa persona o el tutor.
+  grantedById String?        @db.Uuid
+  grantedBy   User?          @relation("ConsentGrantor", fields: [grantedById], references: [id], onDelete: Restrict)
+  type        ConsentType
+  documentId  String?        @db.Uuid
+  document    LegalDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  granted     Boolean
+  createdAt   DateTime       @default(now())
+  ip          String?
+  deviceId    String?
+  userAgent   String?
+
+  @@index([userId, type, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Relació professional–pacient i auditoria
+// ---------------------------------------------------------------------------
+
+/// Assignació d'un pacient a un fisioterapeuta (autorització per relació, ADR-021).
+model PhysioAssignment {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  patientId    String    @db.Uuid
+  patient      User      @relation("AssignedPatient", fields: [patientId], references: [id], onDelete: Cascade)
+  physioId     String    @db.Uuid
+  physio       User      @relation("AssignedPhysio", fields: [physioId], references: [id], onDelete: Cascade)
+  assignedById String?   @db.Uuid
+  assignedAt   DateTime  @default(now())
+  endedAt      DateTime?
+
+  @@index([physioId, endedAt])
+  @@index([patientId, endedAt])
+}
+
+/// Registre d'auditoria de només inserció (un trigger impedeix UPDATE i DELETE).
+model AuditLog {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  actorId       String?  @db.Uuid
+  actor         User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  actorRole     Role?
+  action        String
+  entity        String
+  entityId      String?
+  /// Persona les dades de la qual s'han consultat o modificat.
+  subjectUserId String?  @db.Uuid
+  at            DateTime @default(now())
+  ip            String?
+  metadata      Json?
+
+  @@index([actorId, at])
+  @@index([subjectUserId, at])
+  @@index([entity, entityId])
+}
+
+// ---------------------------------------------------------------------------
+// Catàleg: zones → tractaments → exercicis (RF-04 a RF-07, RF-BO-6)
+// ---------------------------------------------------------------------------
+
+enum BodyView {
+  FRONT
+  BACK
+  BOTH
+}
+
+/// Àmbits de cocreació del contingut.
+enum CocreationGroup {
+  EEII
+  EESS
+  TRONC
+  CERVICAL_CRANI
+}
+
+/// Flux editorial (ADR-026). Els pacients només veuen el contingut PUBLISHED.
+enum ContentStatus {
+  DRAFT
+  IN_REVIEW
+  VALIDATED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum CatalogEntity {
+  TREATMENT
+  EXERCISE
+}
+
+model BodyZone {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  slug            String          @unique
+  /// Text traduïble { ca, es?, en? } (ADR-024).
+  name            Json
+  /// Regions del mapa corporal SVG (ErBodyMap) que corresponen a la zona.
+  svgRegionIds    String[]
+  view            BodyView
+  cocreationGroup CocreationGroup
+  order           Int             @default(0)
+  /// Text normalitzat per a la cerca (ADR-025).
+  searchText      String          @default("")
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  treatments      Treatment[]
+
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+model Treatment {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  zoneId        String              @db.Uuid
+  zone          BodyZone            @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  pathology     Json
+  name          Json
+  description   Json
+  /// Fase del tractament (p. ex., pròtesi de genoll Fase 1 / Fase 2).
+  phase         Int?
+  /// Ordre dins de la zona.
+  order         Int                 @default(0)
+  /// Fonts i evidència (Markdown).
+  sources       String?
+  tags          String[]
+  searchText    String              @default("")
+  status        ContentStatus       @default(DRAFT)
+  authorId      String              @db.Uuid
+  author        User                @relation("TreatmentAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  validatedById String?             @db.Uuid
+  validatedBy   User?               @relation("TreatmentValidator", fields: [validatedById], references: [id], onDelete: Restrict)
+  validatedAt   DateTime?
+  publishedAt   DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  exercises     TreatmentExercise[]
+  planPhases    PlanPhase[]
+
+  @@index([zoneId, status])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+model Exercise {
+  id               String                 @id @default(uuid(7)) @db.Uuid
+  title            Json
+  description      Json
+  precautions      Json
+  /// Càrrega per defecte { sets, reps, durationSec, restSec, perWeek }.
+  defaultLoad      Json
+  videoAssetId     String?                @db.Uuid
+  videoAsset       MediaAsset?            @relation("ExerciseVideo", fields: [videoAssetId], references: [id], onDelete: SetNull)
+  /// Vídeo extern amb llicència (alternativa a pujar-lo, RF-BO-6).
+  videoUrl         String?
+  videoLicense     String?
+  thumbnailAssetId String?                @db.Uuid
+  thumbnailAsset   MediaAsset?            @relation("ExerciseThumbnail", fields: [thumbnailAssetId], references: [id], onDelete: SetNull)
+  tags             String[]
+  searchText       String                 @default("")
+  status           ContentStatus          @default(DRAFT)
+  authorId         String                 @db.Uuid
+  author           User                   @relation("ExerciseAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  validatedById    String?                @db.Uuid
+  validatedBy      User?                  @relation("ExerciseValidator", fields: [validatedById], references: [id], onDelete: Restrict)
+  validatedAt      DateTime?
+  publishedAt      DateTime?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  treatments       TreatmentExercise[]
+  planOverrides    PlanExerciseOverride[]
+  sessionLogs      SessionExerciseLog[]
+  chatCards        Message[]
+  subtitles        ExerciseSubtitle[]
+
+  @@index([status])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+/// Subtítols WebVTT del vídeo d'un exercici, un fitxer per idioma (ADR-083).
+model ExerciseSubtitle {
+  id         String     @id @default(uuid(7)) @db.Uuid
+  exerciseId String     @db.Uuid
+  exercise   Exercise   @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  locale     Locale
+  assetId    String     @db.Uuid
+  asset      MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  createdAt  DateTime   @default(now())
+
+  @@unique([exerciseId, locale])
+  @@index([assetId])
+}
+
+model TreatmentExercise {
+  treatmentId String    @db.Uuid
+  treatment   Treatment @relation(fields: [treatmentId], references: [id], onDelete: Cascade)
+  exerciseId  String    @db.Uuid
+  exercise    Exercise  @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  order       Int
+
+  @@id([treatmentId, exerciseId])
+  @@index([treatmentId, order])
+}
+
+/// Historial del flux editorial (de només inserció).
+model EditorialEvent {
+  id         String        @id @default(uuid(7)) @db.Uuid
+  entity     CatalogEntity
+  entityId   String        @db.Uuid
+  fromStatus ContentStatus
+  toStatus   ContentStatus
+  actorId    String        @db.Uuid
+  actor      User          @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  comment    String?
+  at         DateTime      @default(now())
+
+  @@index([entity, entityId, at])
+}
+
+// ---------------------------------------------------------------------------
+// Fitxers (vídeos i imatges) a l'emmagatzematge d'objectes (ADR-027)
+// ---------------------------------------------------------------------------
+
+enum MediaKind {
+  VIDEO
+  IMAGE
+  /// Subtítols WebVTT (només al catàleg, ADR-083).
+  SUBTITLE
+}
+
+/// Per a què és un fitxer: el catàleg (llegible amb URL signada) o un adjunt del xat (només els
+/// participants de la conversa, ADR-040).
+enum MediaScope {
+  CATALOG
+  CHAT
+  /// Fotos i vídeos de la valoració d'una sessió (tele-fisioteràpia asíncrona, ADR-044).
+  FEEDBACK
+  /// Foto de perfil (RF-12, ADR-053).
+  PROFILE
+  /// Logotips dels patrocinadors de la pantalla d'inici (RF-01, ADR-062): públics.
+  BRANDING
+}
+
+enum MediaStatus {
+  /// Pujada demanada però encara no confirmada.
+  PENDING
+  READY
+  /// El fitxer no era del tipus declarat o superava la mida: s'ha esborrat.
+  REJECTED
+}
+
+model MediaAsset {
+  id             String             @id @default(uuid(7)) @db.Uuid
+  key            String             @unique
+  kind           MediaKind
+  mimeType       String
+  sizeBytes      Int
+  status         MediaStatus        @default(PENDING)
+  scope          MediaScope         @default(CATALOG)
+  /// Valoració a la qual s'ha adjuntat (àmbit FEEDBACK).
+  feedbackId     String?            @db.Uuid
+  feedback       SessionFeedback?   @relation(fields: [feedbackId], references: [id], onDelete: SetNull)
+  uploadedById   String?            @db.Uuid
+  uploadedBy     User?              @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  exerciseVideos Exercise[]         @relation("ExerciseVideo")
+  exerciseThumbs Exercise[]         @relation("ExerciseThumbnail")
+  exerciseSubs   ExerciseSubtitle[]
+  chatMessages   Message[]
+}
+
+// ---------------------------------------------------------------------------
+// Plans, sessions i feedback (RF-BO-2, RF-10, RF-08, RF-15)
+// ---------------------------------------------------------------------------
+
+enum PlanStatus {
+  ACTIVE
+  PAUSED
+  /// Tancat pel fisioterapeuta: tractament acabat.
+  FINISHED
+  /// Tancat pel fisioterapeuta per canviar-lo per un altre.
+  CHANGED
+}
+
+/// Decisió del fisioterapeuta després del qüestionari final (RF-15).
+enum PlanDecision {
+  FINISHED
+  CONTINUE
+  CHANGE
+}
+
+enum SessionStatus {
+  PENDING
+  DONE
+  /// No feta el dia que tocava (tasca nocturna).
+  MISSED
+  /// Descartada en passar de fase abans d'hora.
+  SKIPPED
+}
+
+model TreatmentPlan {
+  id                            String                  @id @default(uuid(7)) @db.Uuid
+  patientId                     String                  @db.Uuid
+  patient                       User                    @relation("PlanPatient", fields: [patientId], references: [id], onDelete: Restrict)
+  physioId                      String                  @db.Uuid
+  physio                        User                    @relation("PlanPhysio", fields: [physioId], references: [id], onDelete: Restrict)
+  status                        PlanStatus              @default(ACTIVE)
+  goal                          String?
+  startDate                     DateTime                @db.Date
+  /// Darrer dia del cronograma (es recalcula en modificar les fases).
+  endDate                       DateTime                @db.Date
+  /// Quan s'ha demanat el qüestionari final al pacient.
+  finalQuestionnaireRequestedAt DateTime?
+  decision                      PlanDecision?
+  decisionNote                  String?
+  decidedAt                     DateTime?
+  decidedById                   String?                 @db.Uuid
+  createdAt                     DateTime                @default(now())
+  updatedAt                     DateTime                @updatedAt
+  phases                        PlanPhase[]
+  questionnaireResponses        QuestionnaireResponse[]
+  assessments                   ClinicalAssessment[]
+
+  @@index([patientId, status])
+  @@index([physioId, status])
+}
+
+model PlanPhase {
+  id                   String                 @id @default(uuid(7)) @db.Uuid
+  planId               String                 @db.Uuid
+  plan                 TreatmentPlan          @relation(fields: [planId], references: [id], onDelete: Cascade)
+  treatmentId          String                 @db.Uuid
+  treatment            Treatment              @relation(fields: [treatmentId], references: [id], onDelete: Restrict)
+  order                Int
+  /// Primer dia de la fase (data local, Europe/Madrid).
+  startDate            DateTime               @db.Date
+  durationDays         Int
+  /// Dies de la setmana ISO (1 = dilluns … 7 = diumenge).
+  weekdays             Int[]
+  /// Hora local suggerida, "HH:mm".
+  suggestedTime        String
+  maxSessions          Int?
+  /// Passa a la fase següent en fer N sessions (null: per data o manual).
+  advanceAfterSessions Int?
+  completedAt          DateTime?
+  sessions             ScheduledSession[]
+  overrides            PlanExerciseOverride[]
+
+  @@unique([planId, order])
+}
+
+/// Càrrega d'un exercici ajustada per a un pacient (sobreescriu la del catàleg, RF-BO-2).
+model PlanExerciseOverride {
+  planPhaseId String    @db.Uuid
+  planPhase   PlanPhase @relation(fields: [planPhaseId], references: [id], onDelete: Cascade)
+  exerciseId  String    @db.Uuid
+  exercise    Exercise  @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  load        Json
+
+  @@id([planPhaseId, exerciseId])
+}
+
+model ScheduledSession {
+  id           String               @id @default(uuid(7)) @db.Uuid
+  planPhaseId  String               @db.Uuid
+  planPhase    PlanPhase            @relation(fields: [planPhaseId], references: [id], onDelete: Cascade)
+  /// Desnormalitzat per a les consultes del calendari.
+  patientId    String               @db.Uuid
+  patient      User                 @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  scheduledAt  DateTime
+  status       SessionStatus        @default(PENDING)
+  startedAt    DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  exerciseLogs SessionExerciseLog[]
+  feedback     SessionFeedback?
+  chatMessages Message[]
+
+  @@index([patientId, scheduledAt])
+  @@index([status, scheduledAt])
+  @@index([planPhaseId, scheduledAt])
+}
+
+model SessionExerciseLog {
+  sessionId  String           @db.Uuid
+  session    ScheduledSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  exerciseId String           @db.Uuid
+  exercise   Exercise         @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  done       Boolean
+  notes      String?
+
+  @@id([sessionId, exerciseId])
+}
+
+/// Feedback després de la sessió (RF-08). L'id el genera el client (idempotent, cua sense connexió).
+model SessionFeedback {
+  id          String           @id @db.Uuid
+  sessionId   String           @unique @db.Uuid
+  session     ScheduledSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  rating      Int
+  hasDoubt    Boolean
+  comment     String?
+  createdAt   DateTime         @default(now())
+  attachments MediaAsset[]
+}
+
+enum AlertType {
+  LOW_RATING
+  DOUBT
+  SLA_BREACH
+  MISSED_SESSIONS
+}
+
+enum AlertStatus {
+  OPEN
+  RESOLVED
+}
+
+/// Accions de seguiment després d'una alerta (RF-BO-1).
+enum ResolutionAction {
+  CHAT
+  CALL
+  VIRTUAL_VISIT
+  IN_PERSON_REFERRAL
+  NO_ACTION
+}
+
+model Alert {
+  id               String            @id @default(uuid(7)) @db.Uuid
+  patientId        String            @db.Uuid
+  patient          User              @relation("AlertPatient", fields: [patientId], references: [id], onDelete: Restrict)
+  /// Fisioterapeuta assignat quan es va crear (null si el pacient encara no en té).
+  physioId         String?           @db.Uuid
+  physio           User?             @relation("AlertPhysio", fields: [physioId], references: [id], onDelete: SetNull)
+  type             AlertType
+  /// Feedback o sessió que l'ha generada.
+  sourceId         String?
+  details          Json?
+  status           AlertStatus       @default(OPEN)
+  createdAt        DateTime          @default(now())
+  resolvedAt       DateTime?
+  resolvedById     String?           @db.Uuid
+  resolutionAction ResolutionAction?
+  resolutionNote   String?
+
+  @@index([physioId, status, createdAt])
+  @@index([patientId, createdAt])
+}
+
+enum QuestionnaireKind {
+  POST_SESSION
+  FINAL
+  CUSTOM
+}
+
+/// Plantilla de qüestionari (RF-15, ADR-034). Les preguntes són JSON validat a l'API.
+model Questionnaire {
+  id        String                  @id @default(uuid(7)) @db.Uuid
+  kind      QuestionnaireKind
+  version   String
+  title     Json
+  questions Json
+  active    Boolean                 @default(true)
+  createdAt DateTime                @default(now())
+  responses QuestionnaireResponse[]
+
+  @@unique([kind, version])
+}
+
+model QuestionnaireResponse {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  questionnaireId String         @db.Uuid
+  questionnaire   Questionnaire  @relation(fields: [questionnaireId], references: [id], onDelete: Restrict)
+  patientId       String         @db.Uuid
+  patient         User           @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  planId          String?        @db.Uuid
+  plan            TreatmentPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+  answers         Json
+  submittedAt     DateTime       @default(now())
+
+  @@index([planId, submittedAt])
+  @@index([patientId, submittedAt])
+}
+
+/// Feed ICS personal (ADR-033). Només se'n desa el hash.
+model CalendarFeedToken {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @db.Uuid
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+
+  @@index([userId])
+}
+
+enum CalendarSize {
+  NORMAL
+  LARGE
+}
+
+/// Preferències de l'usuari. Fase 3: aparença del calendari (RF-10); Fase 6: notificacions (ADR-048).
+model NotificationPreference {
+  userId               String       @id @db.Uuid
+  user                 User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  calendarColor        String       @default("#E5533D")
+  calendarSize         CalendarSize @default(NORMAL)
+  notificationsEnabled Boolean      @default(false)
+  soundEnabled         Boolean      @default(true)
+  soundName            String       @default("default")
+  /// Antelació dels recordatoris, en minuts (5, 15, 30, 60 o 1440).
+  advanceMinutes       Int          @default(15)
+  updatedAt            DateTime     @updatedAt
+}
+
+enum DevicePlatform {
+  IOS
+  ANDROID
+  WEB
+}
+
+/// Dispositius amb notificacions push (ADR-049). L'id el genera l'app (`X-Device-Id`).
+model DeviceToken {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  userId     String         @db.Uuid
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId   String         @unique
+  platform   DevicePlatform
+  token      String         @unique
+  createdAt  DateTime       @default(now())
+  lastSeenAt DateTime       @default(now())
+
+  @@index([userId])
+}
+
+enum SyncOperationType {
+  SESSION_COMPLETE
+  SESSION_FEEDBACK
+  /// Respostes del qüestionari final (ADR-086).
+  QUESTIONNAIRE_RESPONSE
+  /// Adjunts afegits a una valoració ja enviada (ADR-087).
+  FEEDBACK_ATTACHMENTS
+}
+
+enum SyncOperationStatus {
+  APPLIED
+  REJECTED
+}
+
+/// Operacions de la cua sense connexió ja processades (ADR-046): l'id el genera l'app i, si torna a
+/// arribar, es respon amb el mateix resultat sense tornar-la a aplicar.
+model SyncOperation {
+  id           String              @id @db.Uuid
+  userId       String              @db.Uuid
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type         SyncOperationType
+  /// Sessió de l'operació (no n'hi ha en les respostes del qüestionari).
+  sessionId    String?             @db.Uuid
+  status       SyncOperationStatus
+  result       Json?
+  errorStatus  Int?
+  errorCode    String?
+  errorMessage String?
+  /// Quan es va fer al dispositiu (mai després de `receivedAt`).
+  occurredAt   DateTime
+  receivedAt   DateTime            @default(now())
+
+  @@index([userId, receivedAt])
+}
+
+/// Execucions de les tasques programades (ADR-031): la clau única garanteix que, amb diverses
+/// instàncies de l'API, cada tasca només s'executi una vegada per dia.
+model JobRun {
+  name       String
+  runKey     String
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@id([name, runKey])
+}
+
+/// Esdeveniments grans del xat entre instàncies de l'API (adaptador de Socket.IO per a PostgreSQL,
+/// ADR-085): els de més de 8000 bytes no hi caben en un NOTIFY. Els escriu i els esborra l'adaptador.
+model SocketIoAttachment {
+  id        BigInt   @unique @default(autoincrement())
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  payload   Bytes?
+
+  @@map("socket_io_attachments")
+}
+
+/// Límit de peticions per IP, compartit entre instàncies (`PgThrottlerStorage`, ADR-085). La taula és
+/// UNLOGGED (vegeu la migració): són comptadors d'un minut i no cal escriure'ls al WAL.
+model RateLimitBucket {
+  key          String    @id
+  hits         Int
+  expiresAt    DateTime
+  blockedUntil DateTime?
+
+  @@index([expiresAt])
+}
+
+/// Revocació dels access tokens d'un usuari (ADR-066): els emesos abans de `revokedAt` deixen de valer.
+/// La llegeixen totes les instàncies de l'API; s'esborra passat el temps de vida d'un access token.
+model AccessRevocation {
+  userId    String   @id @db.Uuid
+  revokedAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([revokedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Xat (RF-09, RF-BO-3, ADR-036 a ADR-040)
+// ---------------------------------------------------------------------------
+
+enum MessageKind {
+  TEXT
+  ATTACHMENT
+  EXERCISE_CARD
+  LINK
+  /// Missatge del sistema (p. ex., context d'una sessió).
+  SYSTEM
+  /// Resposta automàtica fora de l'horari d'atenció.
+  AUTO_REPLY
+}
+
+/// Una conversa per pacient: la veuen el pacient, el seu tutor (només lectura), el fisioterapeuta
+/// assignat en cada moment i l'administració (ADR-037).
+model Conversation {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  patientId        String    @unique @db.Uuid
+  patient          User      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  lastMessageAt    DateTime?
+  /// Primer missatge del pacient encara sense resposta d'un professional (SLA i semàfor, ADR-039).
+  waitingSince     DateTime?
+  waitingMessageId String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+  messages         Message[]
+
+  @@index([lastMessageAt])
+  @@index([waitingSince])
+}
+
+model Message {
+  /// Generat al client: reenviar-lo no el duplica (cua sense connexió).
+  id             String            @id @db.Uuid
+  conversationId String            @db.Uuid
+  conversation   Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /// Nul per als missatges del sistema i les respostes automàtiques.
+  senderId       String?           @db.Uuid
+  sender         User?             @relation("MessageSender", fields: [senderId], references: [id], onDelete: SetNull)
+  /// Cert si l'ha escrit un professional (o el sistema en nom de l'equip).
+  fromStaff      Boolean
+  kind           MessageKind
+  /// Text xifrat amb AES-256-GCM (ADR-038). Buit si no n'hi ha.
+  bodyEnc        String?
+  attachmentId   String?           @db.Uuid
+  attachment     MediaAsset?       @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
+  exerciseId     String?           @db.Uuid
+  exercise       Exercise?         @relation(fields: [exerciseId], references: [id], onDelete: SetNull)
+  linkUrl        String?
+  linkTitle      String?
+  /// Sessió del pla de la qual parla el missatge («Observacions», RF-08).
+  sessionId      String?           @db.Uuid
+  session        ScheduledSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  sentAt         DateTime
+  deliveredAt    DateTime?
+  readAt         DateTime?
+
+  @@index([conversationId, sentAt])
+  @@index([conversationId, fromStaff, readAt])
+}
+
+/// Respostes ràpides del backoffice (RF-BO-3). Sense propietari = compartides per tot l'equip.
+/// Títol i text traduïbles `{ ca, es?, en? }` (ADR-084): les pròpies només porten `ca` (text únic).
+model QuickReply {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  ownerId   String?  @db.Uuid
+  owner     User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title     Json
+  body      Json
+  createdAt DateTime @default(now())
+
+  @@index([ownerId])
+}
+
+/// Ajustos de l'aplicació editables per l'administració (p. ex., `chat`: horari i SLA, ADR-039).
+model AppSetting {
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @updatedAt
+  updatedById String?  @db.Uuid
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+// ---------------------------------------------------------------------------
+// Tele-fisioteràpia (RF-11, RF-BO-4, ADR-041 a ADR-043)
+// ---------------------------------------------------------------------------
+
+enum TeleconsultationStatus {
+  REQUESTED
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+/// Qui la demana (o la cancel·la): el pacient o l'equip.
+enum TeleconsultationParty {
+  PATIENT
+  STAFF
+}
+
+enum MeetingProviderKind {
+  ZOOM
+  MEET
+  OTHER
+}
+
+model Teleconsultation {
+  id              String                 @id @default(uuid(7)) @db.Uuid
+  patientId       String                 @db.Uuid
+  patient         User                   @relation("TelePatient", fields: [patientId], references: [id], onDelete: Restrict)
+  /// Fisioterapeuta assignat quan es va demanar o proposar.
+  physioId        String?                @db.Uuid
+  physio          User?                  @relation("TelePhysio", fields: [physioId], references: [id], onDelete: SetNull)
+  requestedById   String?                @db.Uuid
+  requestedBy     User?                  @relation("TeleRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  origin          TeleconsultationParty
+  /// Motiu xifrat (ADR-041).
+  reasonEnc       String
+  /// Franges preferides: [{ date: AAAA-MM-DD, period: MORNING | MIDDAY | AFTERNOON }].
+  preferredSlots  Json
+  status          TeleconsultationStatus @default(REQUESTED)
+  scheduledAt     DateTime?
+  durationMinutes Int                    @default(30)
+  provider        MeetingProviderKind?
+  /// Enllaç de la reunió xifrat.
+  meetingUrlEnc   String?
+  reminderSentAt  DateTime?
+  cancelledBy     TeleconsultationParty?
+  cancelReasonEnc String?
+  outcomeNotesEnc String?
+  completedAt     DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@index([patientId, status])
+  @@index([status, scheduledAt])
+}
+
+// ---------------------------------------------------------------------------
+// Drets de les persones (RGPD, RF-13, ADR-056)
+// ---------------------------------------------------------------------------
+
+enum DataRightsRequestType {
+  /// Oposició al tractament (art. 21 RGPD).
+  OBJECTION
+  /// Limitació del tractament (art. 18 RGPD).
+  RESTRICTION
+  /// Rectificació de dades que la persona no pot canviar des del perfil (art. 16 RGPD).
+  RECTIFICATION
+  OTHER
+}
+
+enum DataRightsRequestStatus {
+  OPEN
+  RESOLVED
+}
+
+/// Sol·licitud d'exercici d'un dret que gestiona el delegat de protecció de dades.
+model DataRightsRequest {
+  id            String                  @id @default(uuid(7)) @db.Uuid
+  userId        String                  @db.Uuid
+  user          User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type          DataRightsRequestType
+  /// Explicació de la persona, xifrada (DataCipher).
+  messageEnc    String?
+  status        DataRightsRequestStatus @default(OPEN)
+  createdAt     DateTime                @default(now())
+  resolvedAt    DateTime?
+  resolvedById  String?                 @db.Uuid
+  resolvedBy    User?                   @relation("RightsResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  /// Resposta del DPD en resoldre-la (ADR-062), xifrada; s'envia per correu a la persona.
+  resolutionEnc String?
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Valoracions clíniques (RF-BO-3, ADR-061)
+// ---------------------------------------------------------------------------
+
+enum AssessmentKind {
+  INITIAL
+  FOLLOW_UP
+  FINAL
+}
+
+/// Valoració clínica del fisioterapeuta. `data` segueix l'esquema compartit (`validateAssessment`).
+model ClinicalAssessment {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  patientId  String         @db.Uuid
+  patient    User           @relation("AssessmentPatient", fields: [patientId], references: [id], onDelete: Cascade)
+  physioId   String?        @db.Uuid
+  physio     User?          @relation("AssessmentPhysio", fields: [physioId], references: [id], onDelete: SetNull)
+  planId     String?        @db.Uuid
+  plan       TreatmentPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+  kind       AssessmentKind
+  /// Dia de la valoració (hora local, Europe/Madrid).
+  assessedOn DateTime       @db.Date
+  data       Json
+  /// Observacions lliures, xifrades (DataCipher).
+  notesEnc   String?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@index([patientId, assessedOn])
+}
+
+// ---------------------------------------------------------------------------
+// Mode estudi (RF-BO-8, ADR-065)
+// ---------------------------------------------------------------------------
+
+enum StudyGroup {
+  INTERVENTION
+  CONTROL
+}
+
+/// Participant de l'estudi amb el grup assignat (assignació aleatòria reproduïble amb la llavor).
+model StudyEnrollment {
+  patientId    String     @id @db.Uuid
+  patient      User       @relation("StudyParticipant", fields: [patientId], references: [id], onDelete: Cascade)
+  group        StudyGroup
+  /// Llavor amb què s'ha fet l'assignació.
+  seed         String
+  enrolledAt   DateTime   @default(now())
+  enrolledById String?    @db.Uuid
+  enrolledBy   User?      @relation("StudyEnroller", fields: [enrolledById], references: [id], onDelete: SetNull)
+
+  @@index([group])
+}
+
+// ---------------------------------------------------------------------------
+// Analítica pròpia i mínima (ADR-073)
+// ---------------------------------------------------------------------------
+
+/// Visites d'una pantalla (plantilla de la ruta, sense ids) per persona i dia. Només amb el consentiment
+/// ANALYTICS; s'esborren en revocar-lo o suprimir el compte i, en tot cas, passats 12 mesos.
+model ScreenVisit {
+  userId String   @db.Uuid
+  /// Dia local (Europe/Madrid).
+  day    DateTime @db.Date
+  screen String
+  count  Int
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day, screen])
+  @@index([day])
+}

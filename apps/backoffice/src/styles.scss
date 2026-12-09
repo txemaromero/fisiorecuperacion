@@ -1,0 +1,81 @@
+@use '@angular/material' as mat;
+
+// Tipografia del sistema (sense peticions a tercers). La tipografia de marca arriba amb el sistema de disseny.
+$font-stack: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+
+// Tema Material 3 amb la paleta blava de Fisiorecuperación. El tema clar/fosc segueix el sistema.
+html {
+  color-scheme: light dark;
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$azure-palette,
+        tertiary: mat.$blue-palette,
+      ),
+      typography: (
+        plain-family: $font-stack,
+        brand-family: $font-stack,
+      ),
+      density: 0,
+    )
+  );
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font: var(--mat-sys-body-large);
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+}
+
+// Targetes de les pantalles d'autenticació.
+.er-auth-card {
+  max-width: 28rem;
+  margin: 2rem auto 1rem;
+
+  h1 {
+    margin: 0;
+    font: var(--mat-sys-headline-small);
+  }
+
+  form {
+    display: grid;
+    gap: 0.75rem;
+    margin-top: 1rem;
+  }
+}
+
+// Taules amples (p. ex., amb el text al 200 %): es desplacen dins del seu contenidor i no tota la
+// pàgina (WCAG 1.4.10). El contenidor pot rebre el focus per desplaçar-lo amb el teclat.
+.er-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: 2px;
+  }
+}
+
+.er-error {
+  margin: 0;
+  color: var(--mat-sys-error);
+}
+
+// Text només per als lectors de pantalla.
+.er-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

@@ -1,0 +1,50 @@
+packages:
+  - apps/*
+  - libs/*
+  - e2e
+
+# Versions compartides per tots els paquets del monorepo ("catalog:" als package.json).
+# TypeScript queda a 6.0.x: Angular 22 i typescript-eslint encara no admeten la 7 (ADR-002).
+catalog:
+  typescript: ~6.0.3
+  '@types/node': ^24.19.2
+  vitest: ^5.1.0
+  '@vitest/coverage-v8': ^5.1.0
+  eslint: ^10.15.0
+  rxjs: ~7.8.2
+  tslib: ^2.8.1
+
+# pnpm >= 10 bloqueja els scripts d'instal·lació per defecte.
+# Aquests paquets funcionen amb els binaris precompilats (optionalDependencies).
+# @scarf/scarf és telemetria (via swagger-ui-dist): es denega explícitament.
+allowBuilds:
+  # embedded-postgres (BD local sense Docker, ADR-015): a Windows el postinstall no fa res (no hi ha enllaços
+  # simbòlics); a la CI es fa servir el PostgreSQL de servei.
+  '@embedded-postgres/darwin-arm64': false
+  '@embedded-postgres/darwin-x64': false
+  '@embedded-postgres/linux-arm64': false
+  '@embedded-postgres/linux-x64': false
+  '@embedded-postgres/windows-x64': false
+  '@nestjs/core': false
+  '@parcel/watcher': false
+  # Prisma: el preinstall només comprova versions i la CLI descarrega el schema engine quan cal (ADR-014).
+  '@prisma/engines': false
+  prisma: false
+  '@scarf/scarf': false
+  '@swc/core': false
+  esbuild: false
+  lmdb: false
+  msgpackr-extract: false
+# No s'afegeixen excepcions a minimumReleaseAge: si una versió és massa recent, es fa servir l'anterior.
+
+# Versions forçades de dependències transitives per vulnerabilitats (`pnpm audit --prod`, ADR-069).
+# Es treuen quan el paquet que les porta ja depèn d'una versió corregida.
+overrides:
+  # GHSA-7589-6fvf-x4pw (ReDoS): @prisma/config 7.10.1 fixa effect 3.20.0.
+  'effect@<3.22.1': 3.22.4
+  # GHSA-ghv9-86vm-4v8m (injecció d'ordres a Windows amb fitxers .bat): @prisma/dev 0.24.17 porta
+  # foreground-child 3.3.1, que depèn de cross-spawn ^7.0.6 (foreground-child 4 ja no el fa servir).
+  'cross-spawn@>=7.0.0 <7.1.0': 7.1.2
+  # GHSA-37g9-w4hg-h9qr (DoS per pongs sense límit): engine.io-client 6.6.8 fixa ws ~8.21.0. La mateixa
+  # versió que ja porta engine.io (l'API); al navegador i a Capacitor el client fa servir el WebSocket natiu.
+  'ws@>=8.0.0 <8.23.0': 8.23.0

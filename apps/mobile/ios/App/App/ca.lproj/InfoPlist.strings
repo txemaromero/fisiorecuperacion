@@ -1,0 +1,4 @@
+/* Textos dels permisos d'iOS en català (els mateixos que Info.plist). */
+"NSCameraUsageDescription" = "Fisiorecuperación fa servir la càmera només quan tu ho demanes, per fer la foto del perfil o enviar una foto o un vídeo al teu fisioterapeuta.";
+"NSMicrophoneUsageDescription" = "Fisiorecuperación fa servir el micròfon només quan graves un vídeo per enviar-lo al teu fisioterapeuta.";
+"NSPhotoLibraryUsageDescription" = "Fisiorecuperación fa servir les fotos que tu triïs per a la foto del perfil o per enviar-les al teu fisioterapeuta.";

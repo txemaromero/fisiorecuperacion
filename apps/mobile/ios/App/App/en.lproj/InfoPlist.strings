@@ -1,0 +1,4 @@
+/* iOS permission texts in English. */
+"NSCameraUsageDescription" = "Fisiorecuperación uses the camera only when you ask it to, to take your profile photo or to send a photo or video to your physiotherapist.";
+"NSMicrophoneUsageDescription" = "Fisiorecuperación uses the microphone only when you record a video to send to your physiotherapist.";
+"NSPhotoLibraryUsageDescription" = "Fisiorecuperación uses the photos you choose for your profile photo or to send them to your physiotherapist.";

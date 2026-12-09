@@ -1,0 +1,168 @@
+name: Native
+
+# Compilació dels projectes nadius de Capacitor (ADR-070). A la màquina de desenvolupament no hi ha
+# Xcode ni l'SDK d'Android: es comprova aquí.
+#   - Android: a cada canvi de l'app (Linux, ×1 dels minuts), i l'autodiagnòstic a l'emulador (ADR-080).
+#   - iOS: només a mà (`gh workflow run native.yml -f ios=true`): els minuts de macOS compten ×10.
+#     Compila per al simulador i hi executa l'autodiagnòstic.
+on:
+  pull_request:
+    paths:
+      - apps/mobile/**
+      - libs/shared/**
+      - pnpm-lock.yaml
+      - .github/workflows/native.yml
+  push:
+    branches: [main]
+    paths:
+      - apps/mobile/**
+      - libs/shared/**
+      - pnpm-lock.yaml
+      - .github/workflows/native.yml
+  workflow_dispatch:
+    inputs:
+      ios:
+        description: 'Compila també el projecte iOS (macOS)'
+        type: boolean
+        default: true
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # URL d'exemple: la de cada entorn es passa en compilar (DEPLOY.md).
+  ER_API_URL: https://api.example.test
+
+jobs:
+  android:
+    name: Android (Gradle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @e-rehab/shared build
+      - name: Build web i cap sync
+        run: pnpm --filter @e-rehab/mobile build:native android
+      - name: APK de depuració
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fisiorecuperacion-debug-apk
+          path: apps/mobile/android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+
+  android-selftest:
+    name: Android (emulador, autodiagnòstic)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @e-rehab/shared build
+      - name: Build web amb l'autodiagnòstic i cap sync
+        run: pnpm --filter @e-rehab/mobile build:native android
+        env:
+          ER_SELFTEST: 'true'
+      - name: APK de depuració (versió de prova)
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      # L'emulador necessita uns quants GB per a la partició de dades: fora eines que aquí no calen.
+      - name: Espai al disc per a l'emulador
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: KVM per a l'emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Emulador i autodiagnòstic
+        id: selftest
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          disk-size: 3000M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          working-directory: apps/mobile
+          script: bash scripts/native-selftest-android.sh
+      # L'emulador de vegades no arrenca: es torna a provar una vegada.
+      - name: Emulador i autodiagnòstic (segon intent)
+        if: steps.selftest.outcome == 'failure'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          disk-size: 3000M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          working-directory: apps/mobile
+          script: bash scripts/native-selftest-android.sh
+
+  ios:
+    name: iOS (Xcode, simulador)
+    if: github.event_name == 'workflow_dispatch' && inputs.ios
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @e-rehab/shared build
+      - name: Build web amb l'autodiagnòstic i cap sync
+        run: pnpm --filter @e-rehab/mobile build:native ios
+        env:
+          ER_SELFTEST: 'true'
+      # Signatura ad hoc (sense equip): sense signar, el Keychain del simulador pot fallar (-34018).
+      - name: Compila per al simulador
+        working-directory: apps/mobile/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build
+      - name: Textos dels permisos en català, castellà i anglès
+        working-directory: apps/mobile/ios/App/build/Build/Products/Debug-iphonesimulator/App.app
+        run: |
+          for locale in ca es en; do
+            plutil -p "$locale.lproj/InfoPlist.strings" | grep -q NSCameraUsageDescription
+          done
+          plutil -p es.lproj/InfoPlist.strings | grep -F 'usa la cámara'
+          plutil -p en.lproj/InfoPlist.strings | grep -F 'uses the camera'
+      - name: Autodiagnòstic al simulador (ADR-080)
+        working-directory: apps/mobile
+        run: bash scripts/native-selftest-ios.sh

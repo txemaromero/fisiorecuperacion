@@ -1,0 +1,29 @@
+# Detecció de secrets a la CI (job `security`, ADR-069): regles per defecte de gitleaks i, a sota, els
+# valors FICTICIS de desenvolupament i tests que hi ha al repositori a propòsit.
+title = "Fisiorecuperación"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fitxers amb credencials ficticies de desenvolupament, tests i CI"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''(^|/)docker-compose\.yml$''',
+  '''^\.github/workflows/''',
+  '''^apps/api/test/''',
+  '''^apps/api/scripts/''',
+  '''^apps/api/prisma/seed[^/]*\.ts$''',
+  '''\.spec\.ts$''',
+  '''^e2e/''',
+  '''^docs/''',
+  '''(^|/)pnpm-lock\.yaml$''',
+]
+
+[[allowlists]]
+description = "Secrets per defecte de desenvolupament (l'API els rebutja en producció, env.ts)"
+regexTarget = "match"
+regexes = [
+  '''dev-only-jwt-secret-not-for-production''',
+  '''compose-dev-jwt-secret-not-for-production''',
+]

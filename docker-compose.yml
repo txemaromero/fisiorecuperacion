@@ -1,0 +1,114 @@
+# Infraestructura local de Fisiorecuperación.
+#
+#   docker compose up -d                 → només infraestructura (postgres, minio, mailpit) per treballar amb `pnpm dev`
+#   docker compose --profile app up -d   → a més, l'API i el backoffice en contenidors (http://localhost:8080)
+#
+# Les credencials són de desenvolupament i es poden sobreescriure amb un .env a l'arrel (vegeu .env.example).
+
+name: e-rehab
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-erehab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-erehab_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-erehab}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Emmagatzematge compatible amb S3. Les imatges oficials minio/minio i minio/mc ja no es publiquen;
+  # fem servir la compilació comunitària de MinIO de pgsty (ADR-007). El bucket el crea l'API (ADR-027).
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-erehab}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-erehab_dev_secret}
+      # Clau KMS NOMÉS de desenvolupament: activa el xifratge SSE-S3 dels objectes (ADR-068).
+      MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY:-erehab-dev-key:ZXJlaGFiLW1pbmlvLWRldi1rbXMta2V5LTMyYnl0ZXM=}
+    ports:
+      - '${MINIO_API_PORT:-9000}:9000'
+      - '${MINIO_CONSOLE_PORT:-9001}:9001'
+    volumes:
+      - minio-data:/data
+
+  # SMTP de proves: tots els correus queden a la safata web http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    restart: unless-stopped
+    ports:
+      - '${SMTP_PORT:-1025}:1025'
+      - '${MAILPIT_UI_PORT:-8025}:8025'
+
+  api:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    # Secrets NOMÉS de desenvolupament (diferents dels valors per defecte del codi, que es rebutgen en producció).
+    environment:
+      NODE_ENV: production
+      API_PORT: 3000
+      APP_VERSION: ${APP_VERSION:-0.0.0}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8100,http://localhost:4200,http://localhost:8080}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-erehab}:${POSTGRES_PASSWORD:-erehab_dev_password}@postgres:5432/${POSTGRES_DB:-erehab}
+      JWT_ACCESS_SECRET: ${COMPOSE_JWT_ACCESS_SECRET:-compose-dev-jwt-secret-not-for-production}
+      DATA_ENCRYPTION_KEY: ${COMPOSE_DATA_ENCRYPTION_KEY:-Y29tcG9zZS1kZXYta2V5LW5vdC1mb3ItcHJvZHVjdCE=}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8100}
+      BACKOFFICE_PUBLIC_URL: http://localhost:${BACKOFFICE_PORT:-8080}
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:3000}
+      MAIL_TRANSPORT: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_FROM: ${SMTP_FROM:-Fisiorecuperación <no-reply@example.test>}
+      GOOGLE_CLIENT_IDS: ${GOOGLE_CLIENT_IDS:-}
+      # Darrere de nginx (backoffice): la IP del client ve de X-Forwarded-For.
+      TRUST_PROXY: 'true'
+      # Fitxers a MinIO; el navegador hi accedeix per localhost (ADR-027). L'API crea el bucket.
+      STORAGE_DRIVER: s3
+      S3_ENDPOINT: http://minio:9000
+      S3_PUBLIC_ENDPOINT: http://localhost:${MINIO_API_PORT:-9000}
+      S3_REGION: ${S3_REGION:-eu-south-2}
+      S3_BUCKET: ${S3_BUCKET:-e-rehab}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-erehab}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-erehab_dev_secret}
+      S3_SSE: ${S3_SSE:-AES256}
+    ports:
+      - '${API_PORT:-3000}:3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      mailpit:
+        condition: service_started
+
+  backoffice:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: apps/backoffice/Dockerfile
+    restart: unless-stopped
+    # nginx sense privilegis: escolta al 8080 (ADR-069).
+    environment:
+      MEDIA_ORIGIN: http://localhost:${MINIO_API_PORT:-9000}
+    ports:
+      - '${BACKOFFICE_PORT:-8080}:8080'
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  minio-data:

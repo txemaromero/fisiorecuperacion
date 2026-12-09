@@ -1,0 +1,4 @@
+/* Textos de los permisos de iOS en castellano. */
+"NSCameraUsageDescription" = "Fisiorecuperación usa la cámara solo cuando tú lo pides, para hacer la foto del perfil o enviar una foto o un vídeo a tu fisioterapeuta.";
+"NSMicrophoneUsageDescription" = "Fisiorecuperación usa el micrófono solo cuando grabas un vídeo para enviarlo a tu fisioterapeuta.";
+"NSPhotoLibraryUsageDescription" = "Fisiorecuperación usa las fotos que tú elijas para la foto del perfil o para enviarlas a tu fisioterapeuta.";

@@ -1,0 +1,17 @@
+**/node_modules
+**/dist
+**/.angular
+**/coverage
+**/*.tsbuildinfo
+.git
+.github
+.husky
+.env
+.env.*
+!.env.example
+docs
+e2e
+**/playwright-report
+**/test-results
+.data
+**/src/generated

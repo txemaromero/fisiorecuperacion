@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+out-tsc/
+tmp/
+*.tsbuildinfo
+
+# Angular / tooling caches
+.angular/
+.sass-cache/
+.nx/
+.eslintcache
+
+# Tests
+coverage/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+__screenshots__/
+
+# BD local sense Docker (pnpm db:start, ADR-015) i client de Prisma generat
+.data/
+apps/api/src/generated/
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Capacitor native projects (es generen a la Fase 9)
+apps/mobile/ios/App/App/public/
+apps/mobile/android/app/src/main/assets/public/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# IDE / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.DS_Store
+Thumbs.db
+
+# OpenAPI exportat per `pnpm --filter @e-rehab/api openapi` (docs/API.md)
+apps/api/openapi.json
+
+# Configuració de Firebase de cada entorn (no es versiona; DEPLOY.md)
+apps/mobile/android/app/google-services.json
+apps/mobile/ios/App/App/GoogleService-Info.plist
+
+# Tour en vídeo amb veu: només en local
+/demo.mp4

@@ -1,0 +1,126 @@
+// Estils globals de l'app de pacient. Els CSS d'Ionic i els tokens es carreguen des d'angular.json.
+
+// El contingut d'ion-content pren el color de `--color` (l'`.inner-scroll` del shadow DOM), no de
+// `color`: sense `--color`, en mode clar el text sortia negre sobre el degradat.
+.er-brand-bg {
+  --background: var(--er-gradient);
+  --color: #ffffff;
+  color: #ffffff;
+}
+
+.er-screen-title {
+  text-transform: uppercase;
+  text-align: center;
+  font-weight: 300;
+  letter-spacing: 0.08em;
+}
+
+// Formularis i textos de les pantalles d'autenticació (base del sistema de disseny, Fase 2).
+.er-form {
+  display: grid;
+  gap: 1rem;
+  max-width: 30rem;
+  margin: 0 auto 1.5rem;
+}
+
+.er-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.er-step {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.er-callout {
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--ion-color-primary);
+  background: rgb(var(--ion-color-primary-rgb) / 8%);
+  border-radius: 0.5rem;
+
+  p {
+    margin: 0;
+  }
+}
+
+.er-disclaimer {
+  font-size: 0.875rem;
+  font-style: italic;
+}
+
+// ErButton (ADR-028): botons translúcids sobre els fons blaus. Text gran i en negreta perquè el contrast
+// compleixi l'AA de text gran (3:1) sobre el blanc al 18 %; l'estat seleccionat és opac.
+ion-button.er-button {
+  --background: var(--er-surface-translucent);
+  --background-hover: var(--er-surface-translucent-selected);
+  --background-activated: var(--er-surface-translucent-selected);
+  --background-focused: var(--er-surface-translucent-selected);
+  --color: #ffffff;
+  --border-radius: 14px;
+  --border-width: 1px;
+  --border-style: solid;
+  --border-color: var(--er-surface-border);
+  --box-shadow: none;
+  --padding-top: 0.875rem;
+  --padding-bottom: 0.875rem;
+  min-height: 52px;
+  font-size: 1.2rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: normal;
+  // Amb el text molt gran, una paraula llarga («DESCARREGAR») es parteix en lloc de sortir del botó.
+  overflow-wrap: anywhere;
+}
+
+ion-button.er-button--selected {
+  --background: #ffffff;
+  --background-hover: #ffffff;
+  --color: var(--er-blue-dark);
+}
+
+// Pantalles del catàleg sobre el degradat de marca.
+.er-brand-bg {
+  ion-searchbar {
+    --background: rgb(255 255 255 / 92%);
+    --color: var(--er-near-black);
+    --placeholder-color: #3d4a5c;
+    --placeholder-opacity: 1;
+    --icon-color: var(--er-blue-dark);
+  }
+}
+
+// minmax(0, 1fr): amb el text gran, la columna no s'eixampla més que la pantalla (WCAG 1.4.10).
+.er-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  max-width: 30rem;
+  margin: 0 auto;
+}
+
+/* Text només per als lectors de pantalla. */
+.er-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.er-section-title {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}

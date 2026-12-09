@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1E88E5"/>
+      <stop offset="1" stop-color="#0D47A1"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <g transform="translate(126 48) scale(2.6)">
+    <path d="M50.00 12.00 L52.87 14.83 L55.69 17.67 L58.42 20.50 L61.00 23.33 L63.39 26.17 L65.56 29.00 L67.45 31.83 L69.05 34.67 L70.33 37.50 L71.25 40.33 L71.81 43.17 L72.00 46.00 L71.81 48.83 L71.25 51.67 L70.33 54.50 L69.05 57.33 L67.45 60.17 L65.56 63.00 L63.39 65.83 L61.00 68.67 L58.42 71.50 L55.69 74.33 L52.87 77.17 L50.00 80.00 L47.13 82.83 L44.31 85.67 L41.58 88.50 L39.00 91.33 L36.61 94.17 L34.44 97.00 L32.55 99.83 L30.95 102.67 L29.67 105.50 L28.75 108.33 L28.19 111.17 L28.00 114.00 L28.19 116.83 L28.75 119.67 L29.67 122.50 L30.95 125.33 L32.55 128.17 L34.44 131.00 L36.61 133.83 L39.00 136.67 L41.58 139.50 L44.31 142.33 L47.13 145.17 L50.00 148.00" fill="none" stroke="#fff" stroke-opacity="0.55" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="59.55" cy="21.71" r="4.34" fill="#fff"/><circle cx="71.45" cy="41.14" r="6.74" fill="#fff"/><circle cx="67.20" cy="60.57" r="8.41" fill="#fff"/><circle cx="50.00" cy="80.00" r="9.00" fill="#fff"/><circle cx="32.80" cy="99.43" r="8.41" fill="#fff"/><circle cx="28.55" cy="118.86" r="6.74" fill="#fff"/><circle cx="40.45" cy="138.29" r="4.34" fill="#fff"/>
+  </g>
+</svg>

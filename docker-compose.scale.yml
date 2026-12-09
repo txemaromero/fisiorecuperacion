@@ -1,0 +1,7 @@
+# Diverses instàncies de l'API darrere del nginx del backoffice (ADR-085). Per exemple:
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml --profile app up -d --scale api=2
+# Les rèpliques no publiquen el port 3000 (xocarien entre elles): s'hi arriba per
+# http://localhost:8080/api/ (nginx, amb afinitat per IP).
+services:
+  api:
+    ports: !reset []

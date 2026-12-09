@@ -1,0 +1,43 @@
+name: Seguretat
+
+# Dependències vulnerables i secrets al repositori (ADR-069). La CI el crida a cada PR i a main, i a
+# més s'executa sol cada dilluns (ADR-081): una vulnerabilitat nova d'una dependència apareix sense
+# que ningú toqui el codi. Si falla, GitHub ho avisa per correu a qui va modificar per última vegada
+# la programació. També es pot llançar a mà: `gh workflow run security.yml`.
+on:
+  workflow_call:
+  schedule:
+    # Dilluns a les 06:17 UTC (una hora poc concorreguda als runners de GitHub).
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    name: Seguretat (dependències i secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Tot l'historial: gitleaks revisa tots els commits, no només l'últim.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      # Vulnerabilitats altes o crítiques a les dependències de producció (ADR-069).
+      - run: pnpm audit --prod --audit-level high
+      - name: gitleaks
+        env:
+          GITLEAKS_VERSION: 8.30.1
+        run: |
+          base=https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}
+          tarball=gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz
+          curl -fsSLO "$base/$tarball"
+          curl -fsSLO "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          sha256sum --ignore-missing -c "gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          tar -xzf "$tarball" gitleaks
+          ./gitleaks git . --config .gitleaks.toml --redact --no-banner --exit-code 1

@@ -1,0 +1,12 @@
+pnpm-lock.yaml
+dist/
+coverage/
+.angular/
+node_modules/
+playwright-report/
+test-results/
+apps/api/src/generated/
+.data/
+# Projectes nadius de Capacitor (els genera i actualitza la CLI de Capacitor, ADR-070)
+apps/mobile/android/
+apps/mobile/ios/

@@ -1,0 +1,39 @@
+{
+  "name": "@e-rehab/backoffice",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Backoffice de Fisiorecuperación per a fisioterapeutes, editors de contingut i administració (Angular)",
+  "scripts": {
+    "ng": "ng",
+    "dev": "ng serve",
+    "build": "ng build",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit",
+    "test": "ng test --watch=false",
+    "test:cov": "ng test --watch=false --coverage"
+  },
+  "dependencies": {
+    "@angular/cdk": "^22.2.7",
+    "@angular/common": "^22.2.6",
+    "@angular/compiler": "^22.2.6",
+    "@angular/core": "^22.2.6",
+    "@angular/forms": "^22.2.6",
+    "@angular/material": "^22.2.7",
+    "@angular/platform-browser": "^22.2.6",
+    "@angular/router": "^22.2.6",
+    "@e-rehab/shared": "workspace:*",
+    "@ngx-translate/core": "^18.1.0",
+    "marked": "^18.2.1",
+    "rxjs": "catalog:",
+    "socket.io-client": "^4.8.4",
+    "tslib": "catalog:"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.2.7",
+    "@angular/cli": "^22.2.7",
+    "@angular/compiler-cli": "^22.2.6",
+    "@vitest/coverage-v8": "catalog:",
+    "jsdom": "^31.0.1",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

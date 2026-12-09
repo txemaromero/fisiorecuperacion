@@ -1,0 +1,107 @@
+import { defineTexts } from '../define';
+
+/** Textos de l'àrea «home»: la pantalla d'inici (ADR-051). */
+export const home = defineTexts({
+  ca: {
+    tagline: 'FISIOTERÀPIA ONLINE',
+    greeting: 'Hola, {{name}}',
+    final: {
+      title: 'Final del pla',
+      text: 'Has arribat al final de «{{name}}». Ens expliques com estàs?',
+      answer: 'Respondre el qüestionari',
+    },
+    today: {
+      title: 'Avui',
+      start: 'Començar sessió',
+      rate: 'Valorar la sessió',
+      none: 'Avui no tens cap sessió programada.',
+      next: 'Propera sessió: {{date}} a les {{time}}',
+    },
+    progress: {
+      title: 'El teu progrés',
+      phase: 'Fase {{order}} de {{total}} · {{name}}',
+      paused: 'El fisioterapeuta ha pausat aquest pla.',
+      done: 'Sessions fetes',
+      doneValue: '{{done}} de {{total}}',
+      streak: 'Ratxa',
+      days: { one: '{{count}} dia', other: '{{count}} dies' },
+      adherence: 'Adherència',
+      percent: '{{value}} %',
+      bar: 'Sessions fetes: {{done}} de {{total}}',
+    },
+    empty: {
+      text: 'Encara no tens cap pla assignat. Mentrestant, pots fer els exercicis del catàleg.',
+      exercises: 'Veure exercicis',
+    },
+    error: "No s'han pogut carregar les teves sessions.",
+    loading: 'Carregant les teves sessions',
+  },
+  es: {
+    tagline: 'FISIOTERAPIA ONLINE',
+    greeting: 'Hola, {{name}}',
+    final: {
+      title: 'Final del plan',
+      text: 'Has llegado al final de «{{name}}». ¿Nos cuentas cómo estás?',
+      answer: 'Responder el cuestionario',
+    },
+    today: {
+      title: 'Hoy',
+      start: 'Empezar sesión',
+      rate: 'Valorar la sesión',
+      none: 'Hoy no tienes ninguna sesión programada.',
+      next: 'Próxima sesión: {{date}} a las {{time}}',
+    },
+    progress: {
+      title: 'Tu progreso',
+      phase: 'Fase {{order}} de {{total}} · {{name}}',
+      paused: 'El fisioterapeuta ha pausado este plan.',
+      done: 'Sesiones hechas',
+      doneValue: '{{done}} de {{total}}',
+      streak: 'Racha',
+      days: { one: '{{count}} día', other: '{{count}} días' },
+      adherence: 'Adherencia',
+      percent: '{{value}} %',
+      bar: 'Sesiones hechas: {{done}} de {{total}}',
+    },
+    empty: {
+      text: 'Todavía no tienes ningún plan asignado. Mientras tanto, puedes hacer los ejercicios del catálogo.',
+      exercises: 'Ver ejercicios',
+    },
+    error: 'No se han podido cargar tus sesiones.',
+    loading: 'Cargando tus sesiones',
+  },
+  en: {
+    tagline: 'ONLINE PHYSIOTHERAPY',
+    greeting: 'Hello, {{name}}',
+    final: {
+      title: 'End of the plan',
+      text: 'You’ve reached the end of “{{name}}”. Will you tell us how you’re doing?',
+      answer: 'Answer the questionnaire',
+    },
+    today: {
+      title: 'Today',
+      start: 'Start session',
+      rate: 'Rate the session',
+      none: 'You have no sessions scheduled for today.',
+      next: 'Next session: {{date}} at {{time}}',
+    },
+    progress: {
+      title: 'Your progress',
+      phase: 'Phase {{order}} of {{total}} · {{name}}',
+      paused: 'Your physiotherapist has paused this plan.',
+      done: 'Sessions done',
+      doneValue: '{{done}} of {{total}}',
+      streak: 'Streak',
+      days: { one: '{{count}} day', other: '{{count}} days' },
+      adherence: 'Adherence',
+      percent: '{{value}}%',
+      bar: 'Sessions done: {{done}} of {{total}}',
+    },
+    empty: {
+      text: 'You don’t have a plan assigned yet. In the meantime, you can do the exercises in the catalogue.',
+      exercises: 'See exercises',
+    },
+    error: 'We couldn’t load your sessions.',
+    loading: 'Loading your sessions',
+  },
+});

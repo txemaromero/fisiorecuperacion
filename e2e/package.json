@@ -1,0 +1,20 @@
+{
+  "name": "@e-rehab/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Tests end-to-end (Playwright) de l'app de pacient, el backoffice i l'API",
+  "scripts": {
+    "e2e": "playwright test",
+    "e2e:ui": "playwright test --ui",
+    "perf": "playwright test -c perf.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "catalog:",
+    "ical.js": "^2.2.1",
+    "otpauth": "^9.6.0",
+    "typescript": "catalog:"
+  }
+}
